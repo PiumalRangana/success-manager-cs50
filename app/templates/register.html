@@ -76,6 +76,71 @@
                             </div>
                         </div>
 
+                        <div class="mb-4 text-start">
+                            <label for="timezone" class="form-label">Time zone</label>
+                            <select class="form-select rounded-3 border-0 timezone-select"
+                                name="timezone" id="timezone" required
+                                data-selected="{{ timezone or '' }}" aria-describedby="timezoneHelp">
+                                <option value="">Detecting time zone...</option>
+                            </select>
+                            <div class="d-flex justify-content-between align-items-start gap-2 mt-2">
+                                <small id="timezoneHelp" class="text-secondary">
+                                    Your time zone is detected automatically.
+                                </small>
+                                <button type="button" id="useDetectedTimezone"
+                                    class="btn btn-link btn-sm p-0 text-primary text-decoration-none flex-shrink-0">
+                                    Use detected
+                                </button>
+                            </div>
+                        </div>
+
+                        <script>
+                            (() => {
+                                const timezoneSelect = document.getElementById("timezone");
+                                const detectedTimezone =
+                                    Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+                                const submittedTimezone = timezoneSelect.dataset.selected;
+                                const timezoneHelp = document.getElementById("timezoneHelp");
+                                const useDetectedButton = document.getElementById("useDetectedTimezone");
+
+                                let timezones = [];
+                                if (typeof Intl.supportedValuesOf === "function") {
+                                    timezones = Intl.supportedValuesOf("timeZone");
+                                } else {
+                                    timezones = [
+                                        "UTC", "Europe/London", "Europe/Paris", "America/New_York",
+                                        "America/Chicago", "America/Denver", "America/Los_Angeles",
+                                        "Asia/Kolkata", "Asia/Dubai", "Asia/Tokyo",
+                                        "Australia/Sydney"
+                                    ];
+                                }
+
+                                const options = new Set([
+                                    "UTC",
+                                    detectedTimezone,
+                                    submittedTimezone,
+                                    ...timezones
+                                ].filter(Boolean));
+                                timezoneSelect.innerHTML = "";
+
+                                [...options].sort((a, b) => a.localeCompare(b)).forEach((timezone) => {
+                                    const option = document.createElement("option");
+                                    option.value = timezone;
+                                    option.textContent = timezone.replaceAll("_", " ");
+                                    timezoneSelect.appendChild(option);
+                                });
+
+                                timezoneSelect.value = submittedTimezone || detectedTimezone;
+                                timezoneHelp.textContent =
+                                    `Detected from your browser: ${detectedTimezone.replaceAll("_", " ")}`;
+
+                                useDetectedButton.addEventListener("click", () => {
+                                    timezoneSelect.value = detectedTimezone;
+                                    timezoneSelect.focus();
+                                });
+                            })();
+                        </script>
+
                         <!-- Submit Button -->
                         <div class="d-grid mb-4">
                             <button type="submit" class="btn btn-primary rounded-3">Register</button>

@@ -1,0 +1,46 @@
+{% extends "base_public.html" %}
+{% block title %}Confirm Time Zone | Success Manager{% endblock %}
+
+{% block content %}
+    <header>
+        <nav class="navbar navbar-expand-md navbar-dark bg-dark">
+            <div class="container-fluid">
+                <a class="navbar-brand text-decoration-none px-2" href="/">
+                    <i class="bi bi-check-circle-fill p-1" aria-hidden="true"></i>
+                    Success Manager
+                </a>
+            </div>
+        </nav>
+    </header>
+
+    <main class="border-1">
+        <section class="py-3 text-center bg-dark text-light">
+            <div class="container">
+                <h1 class="display-4 fw-bold">Time Zone Changed</h1>
+            </div>
+        </section>
+
+        <section class="bg-dark text-light">
+            <div class="container d-flex justify-content-center">
+                <div class="col-lg-4 col-md-10 col-sm-8 col-12">
+                    <p>Your saved time zone is <strong>{{ saved_timezone }}</strong>.</p>
+                    <p>Your browser is currently using <strong>{{ browser_timezone }}</strong>.</p>
+                    <p class="text-secondary">Your existing timer sessions will not change.</p>
+
+                    <form method="post" action="{{ url_for('auth.confirm_timezone_choice') }}">
+                        <div class="d-grid gap-3 pb-4">
+                            <button type="submit" name="timezone_choice" value="keep"
+                                class="btn btn-outline-light rounded-3">
+                                Keep {{ saved_timezone }}
+                            </button>
+                            <button type="submit" name="timezone_choice" value="update"
+                                class="btn btn-primary rounded-3">
+                                Use {{ browser_timezone }}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </section>
+    </main>
+{% endblock %}

@@ -39,7 +39,7 @@
                     {% endif %}
 
                     <!-- ================= Login Form Section ================= -->
-                    <form method="post" action="{{ url_for('auth.login') }}" id="loggingForm">
+                    <form method="post" action="{{ url_for('auth.login', next=request.args.get('next')) }}" id="loggingForm">
                         <!-- Email Field -->
                         <div class="mb-4 text-start">
                             <label for="email" class="form-label">Email</label>
@@ -57,6 +57,12 @@
                                 </span>
                             </div>
                         </div>
+                        <input type="hidden" name="timezone" id="timezone" value="">
+                        <script>
+                            document.getElementById("timezone").value =
+                                Intl.DateTimeFormat().resolvedOptions().timeZone;
+                        </script>
+
 
                         <div class="d-grid mb-4">
                             <button type="submit" class="btn btn-primary rounded-3">Login</button>
