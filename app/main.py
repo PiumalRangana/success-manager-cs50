@@ -13,6 +13,8 @@ from . import db
 from datetime import datetime, timedelta, time
 from sqlalchemy import or_,and_
 import re
+
+from app.time_utils import utc_now_for_db, serialize_utc_for_api
 main = Blueprint('main', __name__)
 
 TASK_TEXT_MAX_LENGTH = 256
@@ -98,7 +100,7 @@ def home():
     if running_timer:
         # render home page with running session's id and start time
         return render_template('index.html', user=user, tasks=tasks, running_timer_id=running_timer.id, 
-                               started_time=running_timer.start_time.isoformat())
+                               started_time=serialize_utc_for_api(running_timer.start_time))
     
 
     # If no timers running
@@ -250,7 +252,7 @@ def start_timer():
     data = request.json
     task_id = data['task_id']
 
-    start_time = datetime.now()
+    start_time = utc_now_for_db()
 
     # save to DB
     new_time_session = TimeSession(
@@ -263,7 +265,7 @@ def start_timer():
     db.session.commit()
 
     return jsonify({
-        'start_time': start_time.isoformat()
+        'start_time': serialize_utc_for_api(start_time)
     }), 200
 
 # stop timer
@@ -278,7 +280,7 @@ def stop_timer():
         return jsonify({"error": "No running timer found"}), 400
 
 
-    stop_time = datetime.now()
+    stop_time = utc_now_for_db()
     current_task_id = time_session.task_id
 
     # Stop timer in db
@@ -339,9 +341,9 @@ def get_time_ring_data():
     
     return jsonify([
         {
-            "start_time": s.start_time.isoformat(),
+            "start_time": serialize_utc_for_api(s.start_time),
             "end_time": (
-                s.end_time.isoformat()
+                serialize_utc_for_api(s.end_time)
                 if s.end_time else None
             ),
             "color": s.task.color,
@@ -386,8 +388,8 @@ def get_sessions_for_date_range():
         {
             "id": s.id,
             "task_id": s.task_id,
-            "start_time": s.start_time.isoformat(),
-            "end_time": s.end_time.isoformat() if s.end_time else None,
+            "start_time": serialize_utc_for_api(s.start_time),
+            "end_time": serialize_utc_for_api(s.end_time) if s.end_time else None,
             "color": s.task.color,
             "name": s.task.task_text
         }
