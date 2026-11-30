@@ -17,7 +17,6 @@
 
 import { createChartRenderer } from "./chartRenderer.js";
 import { createChartController } from "./chartController.js";
-import { loadTodaySessions } from "../dailySessionStore.js";
 let controller = null;
 
 function showDailyChartFeedback() {

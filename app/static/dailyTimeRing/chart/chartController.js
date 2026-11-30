@@ -1,12 +1,7 @@
 /**********************************************************
- * DAILY TIME RING – CONTROLLER
+ * DAILY TIME RING - CONTROLLER
  * --------------------------------------------------------
- * Coordinates:
- * - Data pipeline
- * - Renderer
- * - 1-second update loop
- *
- * Rebuilds ring from truth every tick.
+ * Coordinates the daily-window state, data pipeline, and renderer.
  **********************************************************/
 
 import {
@@ -16,73 +11,67 @@ import {
   formatTime,
   formatElapsed
 } from "./chartDataPipeline.js";
-import { getTodaySessions, subscribe } from "../dailySessionStore.js";
+import { getDailyState, subscribe } from "../dailySessionStore.js";
 
 export function createChartController(renderer) {
-
   let intervalId = null;
   let unsubscribe = null;
 
-  function getCenterTime(session) {
-    const activeSession = session.find(s => s.end === null);
-    if (activeSession){
-      const elapsed = Date.now() - activeSession.start;
-      return formatElapsed(elapsed);
+  function getCenterTime(dailyState, now) {
+    const activeSession = dailyState.sessions.find(session => session.end === null);
 
-    } else {
-      return formatTime(new Date());
-    }}
-  
+    if (activeSession) {
+      return formatElapsed(now - activeSession.start);
+    }
+
+    return formatTime(new Date(now), dailyState.timezone);
+  }
+
   function getStopButtonVisibility(sessions) {
-    const activeSession = sessions.find(s => s.end === null);
-    return activeSession ? true : false;
+    return sessions.some(session => session.end === null);
+  }
+
+  function getAngles(dailyState, now) {
+    const segments = buildSegments(
+      dailyState.sessions,
+      now,
+      dailyState.dayStart,
+      dailyState.dayEnd
+    );
+
+    return segmentsToAngles(segments, dailyState.dayStart, dailyState.dayEnd);
+  }
+
+  function updateCenter(dailyState, now) {
+    renderer.updateCenter(
+      getCenterTime(dailyState, now),
+      getCurrentStatus(dailyState.sessions, now),
+      getStopButtonVisibility(dailyState.sessions)
+    );
   }
 
   function start() {
     if (intervalId) {
-      return; // Prevent multiple intervals
+      return;
     }
-    const initialsessions = getTodaySessions();
+
+    const initialState = getDailyState();
     const initialNow = Date.now();
+    renderer.drawRing(getAngles(initialState, initialNow));
+    updateCenter(initialState, initialNow);
 
-    const segments = buildSegments(initialsessions, initialNow);
-    const angles = segmentsToAngles(segments);
-
-    renderer.drawRing(angles);
-
-    let lastSegmentCount = segments.length;
-
-  unsubscribe = subscribe((sessions) => {
-    const now = Date.now();
-
-    const segments = buildSegments(sessions, now);
-    const angles = segmentsToAngles(segments);
-
-    renderer.clear();
-    renderer.drawRing(angles);
-
-    renderer.updateCenter(
-      getCenterTime(sessions),
-      getCurrentStatus(sessions, now),
-      getStopButtonVisibility(sessions)
-    );
-  });
+    unsubscribe = subscribe(dailyState => {
+      const now = Date.now();
+      renderer.clear();
+      renderer.drawRing(getAngles(dailyState, now));
+      updateCenter(dailyState, now);
+    });
 
     intervalId = setInterval(() => {
-      const sessions = getTodaySessions();
+      const dailyState = getDailyState();
       const now = Date.now();
-
-      const segments = buildSegments(sessions, now);
-      const angles = segmentsToAngles(segments);
-
-      renderer.updateRing(angles);
-
-      renderer.updateCenter(
-        getCenterTime(sessions),
-        getCurrentStatus(sessions, now),
-        getStopButtonVisibility(sessions)
-      );
-
+      renderer.updateRing(getAngles(dailyState, now));
+      updateCenter(dailyState, now);
     }, 1000);
   }
 
@@ -91,14 +80,12 @@ export function createChartController(renderer) {
       clearInterval(intervalId);
       intervalId = null;
     }
+
     if (unsubscribe) {
       unsubscribe();
       unsubscribe = null;
-}
+    }
   }
 
-  return {
-    start,
-    stop
-  };
+  return { start, stop };
 }

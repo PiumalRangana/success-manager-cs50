@@ -27,7 +27,13 @@ export function isoToMillis(dateTimeIsoFormat) {
  * ====================================================== */
 
 let listeners = [];
-let sessions = [];
+let dailyState = {
+  timezone: null,
+  dayStart: null,
+  dayEnd: null,
+  sessions: []
+};
+let refreshTimeoutId = null;
 
 /* ======================================================
  * LOAD & FETCH
@@ -42,28 +48,36 @@ export async function loadTodaySessions() {
     method: 'GET',
     headers: { 'Content-Type': 'application/json' }
   });
+
+  if (!res.ok) {
+    throw new Error('Unable to load daily sessions.');
+  }
+
   const data = await res.json();
 
-    sessions = data.map(item => ({
+  dailyState = {
+    timezone: data.timezone,
+    dayStart: isoToMillis(data.day_start),
+    dayEnd: isoToMillis(data.day_end),
+    sessions: data.sessions.map(item => ({
       start: isoToMillis(item.start_time),
       end: item.end_time ? isoToMillis(item.end_time) : null,
       color: item.color,
       name: item.name
-  }));
+    }))
+  };
+
+  scheduleNextRefresh();
   notify();
-  return sessions;
-};
+  return dailyState.sessions;
+}
 
 /* ======================================================
  * READ ACCESS
  * ====================================================== */
 
-/**
- * Get current sessions from memory.
- * Returns the last successfully loaded session data.
- */
-export function getTodaySessions() {
-  return sessions;
+export function getDailyState() {
+  return dailyState;
 }
 
 /* ======================================================
@@ -88,5 +102,18 @@ export function subscribe(fn) {
  * Called when new session data is loaded.
  */
 function notify() {
-  listeners.forEach(fn => fn(sessions));
+  listeners.forEach(fn => fn(dailyState));
+}
+
+function scheduleNextRefresh() {
+  if (refreshTimeoutId) {
+    clearTimeout(refreshTimeoutId);
+  }
+
+  const delay = Math.max(0, dailyState.dayEnd - Date.now()) + 100;
+  refreshTimeoutId = setTimeout(() => {
+    loadTodaySessions().catch(error => {
+      console.error('Error refreshing daily sessions:', error);
+    });
+  }, delay);
 }

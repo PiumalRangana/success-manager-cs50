@@ -11,10 +11,15 @@ from .ai_insight_provider import (
 )
 from . import db
 from datetime import datetime, timedelta, time
-from sqlalchemy import or_,and_
+from sqlalchemy import or_
 import re
 
-from app.time_utils import utc_now_for_db, serialize_utc_for_api
+from app.time_utils import (
+    local_day_bounds_to_utc,
+    serialize_utc_for_api,
+    utc_now_for_db,
+    utc_to_local,
+)
 main = Blueprint('main', __name__)
 
 TASK_TEXT_MAX_LENGTH = 256
@@ -305,52 +310,49 @@ def stop_timer():
     }), 200
 
 # -------------------------------------------------------------------
-# API: Get chart sessions (local time)
+# API: Get chart sessions for the user's local day
 # -------------------------------------------------------------------
 # Returns sessions that began today plus earlier sessions that are still relevant today.
 # Including those sessions lets an overnight or still-running timer be drawn from midnight.
 # Used by the D3 donut chart to render daily activity.
-#
-# Important:
-# - We are currently operating fully in LOCAL TIME
-#   the frontend reconstructs time relative to "today".
 # -------------------------------------------------------------------
 @main.route('/api/sessions/daily')
 @login_required
 def get_time_ring_data():
-    now = datetime.now()
+    now_utc = utc_now_for_db()
+    user_local_date = utc_to_local(now_utc, current_user.timezone).date()
+    day_start, day_end = local_day_bounds_to_utc(
+        user_local_date,
+        current_user.timezone,
+    )
 
-    # Start and end of the current day (local time)
-    today_start = datetime.combine(now.date(), time.min)
-    today_end = datetime.combine(now.date(), time.max)
-    
-    # The second branch keeps an overnight or still-running session in today's ring.
+    # The second condition keeps overnight or still-running sessions in today's ring.
     sessions = TimeSession.query.filter(
         TimeSession.user_id == current_user.id,
+        TimeSession.start_time < day_end,
         or_(
-            and_(
-                TimeSession.start_time >= today_start, TimeSession.start_time <= today_end
-            ),
-            and_(
-                TimeSession.start_time < today_start, 
-                or_(TimeSession.end_time == None,
-                     TimeSession.end_time >= today_start),
-            )
-        )
-    ).all()
-    
-    return jsonify([
-        {
-            "start_time": serialize_utc_for_api(s.start_time),
-            "end_time": (
-                serialize_utc_for_api(s.end_time)
-                if s.end_time else None
-            ),
-            "color": s.task.color,
-            "name": s.task.task_text
-        }
-        for s in sessions
-    ])
+            TimeSession.end_time.is_(None),
+            TimeSession.end_time > day_start,
+        ),
+    ).order_by(TimeSession.start_time).all()
+
+    return jsonify({
+        "timezone": current_user.timezone,
+        "day_start": serialize_utc_for_api(day_start),
+        "day_end": serialize_utc_for_api(day_end),
+        "sessions": [
+            {
+                "start_time": serialize_utc_for_api(session.start_time),
+                "end_time": (
+                    serialize_utc_for_api(session.end_time)
+                    if session.end_time else None
+                ),
+                "color": session.task.color,
+                "name": session.task.task_text,
+            }
+            for session in sessions
+        ],
+    })
 
 
 @main.route('/analytics')

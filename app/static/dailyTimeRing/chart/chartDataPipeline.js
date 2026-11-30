@@ -1,79 +1,34 @@
 /**********************************************************
- * DAILY TIME RING – DATA PIPELINE
+ * DAILY TIME RING - DATA PIPELINE
  * --------------------------------------------------------
- * Core truth model:
- *
- *   time → sessions → segments → angles → SVG
- *
- * Rules:
- * - Ring is rebuilt from current session data every tick, preventing visual state drift
- *   while an active session grows or crosses a boundary
- * - No internal state inside the ring
- * - Animation is cosmetic only
- * - Center shows "present", ring shows "history"
- *
- * Responsibilities:
- * - Convert sessions into visual segments
- * - Convert segments into angles for SVG rendering
- * - Determine current focus status
- * - Format time display for center clock
- * - Parse ISO datetime strings to milliseconds
+ * Converts the server-provided daily window and sessions into
+ * visual ring segments. The server owns the user's local-day
+ * boundaries; the browser only works with UTC milliseconds.
  **********************************************************/
 
-const DAY_SECONDS = 24 * 60 * 60;
-
-/* ======================================================
- * TIME HELPERS
- * ====================================================== */
-
-// Midnight timestamp of today
-function getDayStart() {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d.getTime();
+function timeToAngle(timestamp, dayStart, dayEnd) {
+  const dayDuration = dayEnd - dayStart;
+  return ((timestamp - dayStart) / dayDuration) * 2 * Math.PI;
 }
-
-// Convert timestamp → angle (0 → 2π)
-function timeToAngle(timestamp, dayStart) {
-  const secondsSinceMidnight = (timestamp - dayStart) / 1000;
-  return (secondsSinceMidnight / DAY_SECONDS) * 2 * Math.PI;
-}
-
-/* ======================================================
- * COLOR LOGIC
- * ====================================================== */
 
 function getRingColor(type, taskColor) {
   return type === "task" ? taskColor : "#ddd";
 }
 
-/* ======================================================
- * SESSION → SEGMENTS
- * ====================================================== */
-
-/**
- * Input:
- *   sessions = [{ start, end|null, color }]
- * Output:
- *   ordered segments covering 00:00 → now
- */
-export function buildSegments(sessions, now) {
+export function buildSegments(sessions, now, dayStart, dayEnd) {
   const segments = [];
-  const dayStart = getDayStart();
+  const effectiveNow = Math.min(Math.max(now, dayStart), dayEnd);
   let cursor = dayStart;
+  const sortedSessions = [...sessions].sort((first, second) => first.start - second.start);
 
-  // Ensure chronological order
-  sessions.sort((a, b) => a.start - b.start);
+  for (const session of sortedSessions) {
+    const start = Math.max(session.start, dayStart, cursor);
+    const end = Math.min(session.end ?? effectiveNow, effectiveNow, dayEnd);
 
-  for (const s of sessions) {
-    let start = s.start;
-    const end = s.end ?? now;
-
-    if (start < dayStart){
-      start = dayStart;
+    if (end <= start) {
+      continue;
     }
 
-    // Idle gap before task
     if (cursor < start) {
       segments.push({
         start: cursor,
@@ -82,72 +37,57 @@ export function buildSegments(sessions, now) {
       });
     }
 
-    // Task segment
     segments.push({
       start,
       end,
       type: "task",
-      color: s.color
+      color: session.color
     });
 
     cursor = end;
   }
 
-  // Idle after last session
-  if (cursor < now) {
+  if (cursor < effectiveNow) {
     segments.push({
       start: cursor,
-      end: now,
+      end: effectiveNow,
       type: "idle"
     });
   }
-  
+
   return segments;
 }
 
-
-/* ======================================================
- * SEGMENTS → ANGLES
- * ====================================================== */
-
-export function segmentsToAngles(segments) {
-  const dayStart = getDayStart();
-
-  return segments.map(seg => ({
-    startAngle: timeToAngle(seg.start, dayStart),
-    endAngle: timeToAngle(seg.end, dayStart),
-    color: getRingColor(seg.type, seg.color)
+export function segmentsToAngles(segments, dayStart, dayEnd) {
+  return segments.map(segment => ({
+    startAngle: timeToAngle(segment.start, dayStart, dayEnd),
+    endAngle: timeToAngle(segment.end, dayStart, dayEnd),
+    color: getRingColor(segment.type, segment.color)
   }));
 }
 
-/* ======================================================
- * CENTER STATE
- * ====================================================== */
-
 export function getCurrentStatus(sessions, now) {
   const running = sessions.find(
-    s => s.start <= now && (!s.end || s.end >= now)
+    session => session.start <= now && (!session.end || session.end >= now)
   );
 
   return running ? "FOCUSING" : "IDLE";
 }
 
-// Format time for center clock
-export function formatTime(date) {
-  return date.toLocaleTimeString([], {
+export function formatTime(date, timezone) {
+  return new Intl.DateTimeFormat([], {
+    timeZone: timezone,
     hour: "2-digit",
     minute: "2-digit"
-  });
+  }).format(date);
 }
 
-// Format elapsed time for center clock
-export function formatElapsed(ms) {
-  const totalSeconds = Math.floor(ms / 1000);
+export function formatElapsed(milliseconds) {
+  const totalSeconds = Math.floor(milliseconds / 1000);
   const seconds = totalSeconds % 60;
   const minutes = Math.floor(totalSeconds / 60) % 60;
   const hours = Math.floor(totalSeconds / 3600);
-
-  const pad = (n) => n.toString().padStart(2, "0");
+  const pad = value => value.toString().padStart(2, "0");
 
   return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
 }

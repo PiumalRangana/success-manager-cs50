@@ -1,58 +1,37 @@
-// make a object of tasks with task name as key and total time as value returned by getLegendData
-const now = Date.now();
+export function getLegendData(dailyState, now = Date.now()) {
+    const { sessions, dayStart, dayEnd } = dailyState;
+    const tasks = {};
+    const effectiveNow = Math.min(Math.max(now, dayStart), dayEnd);
 
-let todayStart = new Date();
-todayStart.setHours(0, 0, 0, 0);
-todayStart = todayStart.getTime();
+    for (const session of sessions) {
+        const start = Math.max(session.start, dayStart);
+        const end = Math.min(session.end ?? effectiveNow, effectiveNow, dayEnd);
 
-export function getLegendData(todaySessions) {
-    let tasks = {};
-    for (let session of todaySessions) {
-        let taskTime
+        if (end <= start) {
+            continue;
+        }
+
         if (!tasks[session.name]) {
-            tasks[session.name] = { time: 0, color: session.color, is_active: false };
+            tasks[session.name] = {
+                time: 0,
+                color: session.color,
+                is_active: false
+            };
         }
-        const effectiveStart = Math.max(session.start, todayStart);
 
-        if (session.end) {
-            taskTime =  session.end - effectiveStart;
-        }
+        tasks[session.name].time += end - start;
 
-        else {
-            taskTime = Date.now() - effectiveStart;
+        if (!session.end && now < dayEnd) {
             tasks[session.name].is_active = true;
         }
-
-        tasks[session.name].time += taskTime;
     }
 
-    const idleTime = calculateIdleTime(
-        calculateTotatalWorkingTime(tasks)
-    );
+    const totalWorkingTime = calculateTotalWorkingTime(tasks);
+    const idleTime = Math.max(0, effectiveNow - dayStart - totalWorkingTime);
 
-    return {
-        tasks,
-        idleTime
-    };
+    return { tasks, idleTime };
 }
 
-function calculateTotatalWorkingTime(tasks){
-    let totalWorkingTime = 0;
-
-    for (let taskName in tasks) {
-        totalWorkingTime += tasks[taskName].time;
-    }
-
-    return totalWorkingTime
-}
-
-function calculateIdleTime(totalWorkingTime) {
-
-    let todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-    todayStart = todayStart.getTime();
-    let timeSinceStartOfToday = Date.now() - todayStart;
-    let idleTime = timeSinceStartOfToday - totalWorkingTime
-
-    return idleTime
+function calculateTotalWorkingTime(tasks) {
+    return Object.values(tasks).reduce((total, task) => total + task.time, 0);
 }
