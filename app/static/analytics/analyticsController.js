@@ -22,6 +22,7 @@ import { initializeActivityConsistency } from './activity-consistency/controller
 import { initializeSessionLengthDistribution } from './session-length-distribution/controler.js';
 import { initializePeriodComparison } from './period-comparison/controler.js';
 import { initializeAiInsightFeature } from './ai-insight/insightController.js';
+import { getAnalyticsContext } from './analyticsContext.js';
 let activeDateRangeController = null;
 let failedDateRange = null;
 
@@ -186,8 +187,7 @@ async function initializeAnalytics() {
 
     renderCalendarSelector(container, modalContainer);
 
-    const startDate = new Intl.DateTimeFormat('sv-SE').format(new Date());
-    const endDate = new Intl.DateTimeFormat('sv-SE').format(new Date());
+    const { today: userToday } = getAnalyticsContext();
 
     initializeSmallInfoCards();
     initializeTotalFocusBarChart();
@@ -198,7 +198,7 @@ async function initializeAnalytics() {
     initializePeriodComparison();
     initializeAiInsightFeature();
 
-    await applyDateRange([startDate, endDate]);
+    await applyDateRange([userToday, userToday]);
 }
 
 initializeAnalytics().catch((error) => {

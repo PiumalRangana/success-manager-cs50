@@ -358,7 +358,15 @@ def get_time_ring_data():
 @main.route('/analytics')
 @login_required
 def get_analytics_page():
-    return render_template("analytics.html")
+    user_today = utc_to_local(
+        utc_now_for_db(),
+        current_user.timezone,
+    ).date().isoformat()
+    return render_template(
+        "analytics.html",
+        analytics_timezone=current_user.timezone,
+        analytics_today=user_today,
+    )
 
 @main.route('/api/analytics/sessions')
 @login_required
@@ -370,21 +378,30 @@ def get_sessions_for_date_range():
         return jsonify({"error": "start_date and end_date are required"}), 400
 
     try:
-        start_date_obj = datetime.combine(datetime.strptime(start_date, "%Y-%m-%d").date(), time.min)
-        end_date_obj = datetime.combine(datetime.strptime(end_date, "%Y-%m-%d").date(), time.max)
+        start_date_obj = datetime.strptime(start_date, "%Y-%m-%d").date()
+        end_date_obj = datetime.strptime(end_date, "%Y-%m-%d").date()
     except ValueError:
         return jsonify({"error": "Dates must use YYYY-MM-DD format"}), 400
 
     if start_date_obj > end_date_obj:
         return jsonify({"error": "start_date must be before or equal to end_date"}), 400
 
+    range_start, _ = local_day_bounds_to_utc(
+        start_date_obj,
+        current_user.timezone,
+    )
+    _, range_end = local_day_bounds_to_utc(
+        end_date_obj,
+        current_user.timezone,
+    )
+
     # Fetch every session that overlaps the range. The browser clips each one to
     # the selected dates before calculating charts, so cross-boundary time is not overstated.
     sessions = TimeSession.query.filter(
         TimeSession.user_id == current_user.id,
-        TimeSession.start_time <= end_date_obj,
-        or_(TimeSession.end_time == None, TimeSession.end_time >= start_date_obj)
-    ).all()
+        TimeSession.start_time < range_end,
+        or_(TimeSession.end_time.is_(None), TimeSession.end_time > range_start),
+    ).order_by(TimeSession.start_time).all()
 
     return jsonify([
         {

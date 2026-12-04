@@ -21,7 +21,9 @@ Analytics
 {% endblock %}
 
 {% block content %}
-<div class="container-fluid" id="analytics-container">
+<div class="container-fluid" id="analytics-container"
+    data-user-timezone="{{ analytics_timezone }}"
+    data-user-today="{{ analytics_today }}">
     <!-- Header and Range select options -->
     <div class="row justify-content-between px-0 mx-0" id="header-row">
 

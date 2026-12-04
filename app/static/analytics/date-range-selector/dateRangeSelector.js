@@ -1,5 +1,6 @@
 import { applyDateRange } from '../analyticsController.js';
 import { subscribeToDateChanges, getAnalyticsDateRange } from '../analyticsStore.js';
+import { getAnalyticsContext } from '../analyticsContext.js';
 
 /*
 =====================================
@@ -38,9 +39,19 @@ Business Logic
 =====================================
 */
 
+function parseDateLabel(dateLabel) {
+    const [year, month, day] = dateLabel.split('-').map(Number);
+    return new Date(Date.UTC(year, month - 1, day));
+}
+
+function formatDateLabel(date) {
+    return date.toISOString().slice(0, 10);
+}
+
 function calculateDateRange(range) {
-    const endDate = new Date();
-    const startDate = new Date();
+    const { today } = getAnalyticsContext();
+    const endDate = parseDateLabel(today);
+    const startDate = new Date(endDate);
 
     /*
     Ranges are inclusive of the current day.
@@ -53,22 +64,21 @@ function calculateDateRange(range) {
 
     switch (range) {
         case "1D":
-            startDate.setDate(endDate.getDate());
             break;
         case "1W":
-            startDate.setDate(endDate.getDate() - 6);
+            startDate.setUTCDate(endDate.getUTCDate() - 6);
             break;
         case "1M":
-            startDate.setMonth(endDate.getMonth() - 1);
+            startDate.setUTCMonth(endDate.getUTCMonth() - 1);
             break;
         case "3M":
-            startDate.setMonth(endDate.getMonth() - 3);
+            startDate.setUTCMonth(endDate.getUTCMonth() - 3);
             break;
         case "6M":
-            startDate.setMonth(endDate.getMonth() - 6);
+            startDate.setUTCMonth(endDate.getUTCMonth() - 6);
             break;
         case "1Y":
-            startDate.setFullYear(endDate.getFullYear() - 1);
+            startDate.setUTCFullYear(endDate.getUTCFullYear() - 1);
             break;
     }
     return { startDate, endDate };
@@ -87,8 +97,8 @@ function handleRangeButtonClick(event) {
         calculateDateRange(selectedButton.value);
 
     applyDateRange([
-        formatDate(startDate),
-        formatDate(endDate)
+        formatDateLabel(startDate),
+        formatDateLabel(endDate)
     ]);
 }
 
@@ -97,10 +107,6 @@ function handleRangeButtonClick(event) {
 Utility Functions
 =====================================
 */
-
-function formatDate(date) {
-    return new Intl.DateTimeFormat('sv-SE').format(date);
-}
 
 function getMatchingPreSet(startDate, endDate) {
 
@@ -111,8 +117,8 @@ function getMatchingPreSet(startDate, endDate) {
         } = calculateDateRange(preset);
 
         if (
-            formatDate(calculatedStartDate) === startDate &&
-            formatDate(calculatedEndDate) === endDate
+            formatDateLabel(calculatedStartDate) === startDate &&
+            formatDateLabel(calculatedEndDate) === endDate
         ) {
             return preset;
         }
