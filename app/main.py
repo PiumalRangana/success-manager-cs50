@@ -395,25 +395,29 @@ def get_sessions_for_date_range():
         current_user.timezone,
     )
 
-    # Fetch every session that overlaps the range. The browser clips each one to
-    # the selected dates before calculating charts, so cross-boundary time is not overstated.
+    # Fetch every session that overlaps the user-local date range. Return the
+    # exact UTC bounds so browser calculations can clip sessions consistently.
     sessions = TimeSession.query.filter(
         TimeSession.user_id == current_user.id,
         TimeSession.start_time < range_end,
         or_(TimeSession.end_time.is_(None), TimeSession.end_time > range_start),
     ).order_by(TimeSession.start_time).all()
 
-    return jsonify([
-        {
-            "id": s.id,
-            "task_id": s.task_id,
-            "start_time": serialize_utc_for_api(s.start_time),
-            "end_time": serialize_utc_for_api(s.end_time) if s.end_time else None,
-            "color": s.task.color,
-            "name": s.task.task_text
-        }
-        for s in sessions
-    ])
+    return jsonify({
+        "range_start": serialize_utc_for_api(range_start),
+        "range_end": serialize_utc_for_api(range_end),
+        "sessions": [
+            {
+                "id": s.id,
+                "task_id": s.task_id,
+                "start_time": serialize_utc_for_api(s.start_time),
+                "end_time": serialize_utc_for_api(s.end_time) if s.end_time else None,
+                "color": s.task.color,
+                "name": s.task.task_text
+            }
+            for s in sessions
+        ]
+    })
 
 
 @main.route('/api/ai-insight', methods=["POST"])

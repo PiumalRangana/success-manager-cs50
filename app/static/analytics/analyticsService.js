@@ -50,7 +50,15 @@ async function fetchAnalyticsJson(url, isExpectedData, options = {}) {
 export function fetchSessionsForDateRange(startDate, endDate, options = {}) {
     return fetchAnalyticsJson(
         buildAnalyticsUrl('/api/analytics/sessions', startDate, endDate),
-        Array.isArray,
+        data => (
+            data !== null
+            && typeof data === 'object'
+            && Array.isArray(data.sessions)
+            && typeof data.range_start === 'string'
+            && data.range_start.endsWith('Z')
+            && typeof data.range_end === 'string'
+            && data.range_end.endsWith('Z')
+        ),
         options
     );
 }

@@ -1,14 +1,7 @@
 const MINUTE_IN_MS = 60 * 1000;
+const CALENDAR_SCAN_INTERVAL_MS = 15 * MINUTE_IN_MS;
 
-export function parseLocalDate(dateLabel) {
-    if (dateLabel instanceof Date) {
-        return new Date(
-            dateLabel.getFullYear(),
-            dateLabel.getMonth(),
-            dateLabel.getDate()
-        );
-    }
-
+export function parseDateLabel(dateLabel) {
     if (typeof dateLabel !== 'string') {
         return null;
     }
@@ -20,8 +13,47 @@ export function parseLocalDate(dateLabel) {
     }
 
     const [, year, month, day] = match.map(Number);
-    // Construct from local parts: parsing "YYYY-MM-DD" directly can treat it as UTC
-    // and move the selected calendar day in local time.
+    const date = new Date(0);
+    date.setUTCHours(0, 0, 0, 0);
+    date.setUTCFullYear(year, month - 1, day);
+
+    if (
+        date.getUTCFullYear() !== year ||
+        date.getUTCMonth() !== month - 1 ||
+        date.getUTCDate() !== day
+    ) {
+        return null;
+    }
+
+    return date;
+}
+
+export function formatDateLabel(date) {
+    const year = date.getUTCFullYear();
+    const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+    const day = String(date.getUTCDate()).padStart(2, '0');
+
+    return `${year}-${month}-${day}`;
+}
+
+export function addDateDays(date, numberOfDays) {
+    const nextDate = new Date(date);
+    nextDate.setUTCDate(nextDate.getUTCDate() + numberOfDays);
+    return nextDate;
+}
+
+export function parseLocalDate(dateLabel) {
+    if (typeof dateLabel !== 'string') {
+        return null;
+    }
+
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateLabel);
+
+    if (!match) {
+        return null;
+    }
+
+    const [, year, month, day] = match.map(Number);
     const date = new Date(year, month - 1, day);
 
     if (
@@ -49,16 +81,9 @@ export function addLocalDays(date, numberOfDays) {
     return nextDate;
 }
 
-function getNextLocalMidnight(date) {
-    const nextMidnight = new Date(date);
-    nextMidnight.setHours(0, 0, 0, 0);
-    nextMidnight.setDate(nextMidnight.getDate() + 1);
-    return nextMidnight;
-}
-
 export function getDateLabels(startDate, endDate) {
-    const start = parseLocalDate(startDate);
-    const end = parseLocalDate(endDate);
+    const start = parseDateLabel(startDate);
+    const end = parseDateLabel(endDate);
 
     if (!start || !end || start > end) {
         return [];
@@ -68,14 +93,14 @@ export function getDateLabels(startDate, endDate) {
     let currentDate = new Date(start);
 
     while (currentDate <= end) {
-        labels.push(formatLocalDate(currentDate));
-        currentDate = addLocalDays(currentDate, 1);
+        labels.push(formatDateLabel(currentDate));
+        currentDate = addDateDays(currentDate, 1);
     }
 
     return labels;
 }
 
-function createSessionBoundary(session, rangeStart, rangeEndExclusive) {
+function createSessionBoundary(session, rangeStart, rangeEnd) {
     const sessionStart = new Date(session.start_time);
     const sessionEnd = session.end_time
         ? new Date(session.end_time)
@@ -91,13 +116,72 @@ function createSessionBoundary(session, rangeStart, rangeEndExclusive) {
     // Sessions are selected by overlap, so clip both endpoints before totals are
     // calculated. This excludes time outside the date range.
     const start = new Date(Math.max(sessionStart.getTime(), rangeStart.getTime()));
-    const end = new Date(Math.min(sessionEnd.getTime(), rangeEndExclusive.getTime()));
+    const end = new Date(Math.min(sessionEnd.getTime(), rangeEnd.getTime()));
 
     if (end <= start) {
         return null;
     }
 
     return { start, end };
+}
+
+function createZonedDateFormatter(timezone) {
+    return new Intl.DateTimeFormat('en-CA', {
+        timeZone: timezone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        hourCycle: 'h23',
+        // Distinguishes the two occurrences of a repeated hour during DST fall-back.
+        timeZoneName: 'longOffset'
+    });
+}
+
+function getZonedCalendarParts(formatter, timestamp) {
+    const parts = Object.fromEntries(
+        formatter.formatToParts(timestamp)
+            .filter(part => part.type !== 'literal')
+            .map(part => [part.type, part.value])
+    );
+    const date = `${parts.year}-${parts.month}-${parts.day}`;
+
+    return {
+        date,
+        hour: Number(parts.hour),
+        key: `${date}T${parts.hour}@${parts.timeZoneName}`
+    };
+}
+
+function findNextCalendarBoundary(formatter, start, end, startKey) {
+    let probe = Math.min(start + CALENDAR_SCAN_INTERVAL_MS, end);
+
+    // Short probes catch zone transitions; binary search finds the exact boundary.
+    while (
+        probe < end
+        && getZonedCalendarParts(formatter, probe).key === startKey
+    ) {
+        probe = Math.min(probe + CALENDAR_SCAN_INTERVAL_MS, end);
+    }
+
+    if (probe === end && getZonedCalendarParts(formatter, probe).key === startKey) {
+        return end;
+    }
+
+    let lower = start;
+    let upper = probe;
+
+    while (upper - lower > 1) {
+        const midpoint = lower + Math.floor((upper - lower) / 2);
+
+        if (getZonedCalendarParts(formatter, midpoint).key === startKey) {
+            lower = midpoint;
+        } else {
+            upper = midpoint;
+        }
+    }
+
+    return upper;
 }
 
 function buildSessionLengthDistribution(lengths) {
@@ -174,16 +258,31 @@ function getTaskKey(session) {
     return `name-${session.name || 'Unassigned'}`;
 }
 
-export function buildPeriodStats(period) {
-    const start = parseLocalDate(period?.startDate);
-    const end = parseLocalDate(period?.endDate);
+export function buildPeriodStats(period, timezone) {
+    const start = parseDateLabel(period?.startDate);
+    const end = parseDateLabel(period?.endDate);
+
+    if (typeof timezone !== 'string' || !timezone) {
+        throw new Error('A period calculation requires the user time zone.');
+    }
 
     if (!start || !end || start > end) {
         throw new Error('A period requires a valid inclusive startDate and endDate.');
     }
 
+    const rangeStart = new Date(period.rangeStart);
+    const rangeEnd = new Date(period.rangeEnd);
+
+    if (
+        Number.isNaN(rangeStart.getTime())
+        || Number.isNaN(rangeEnd.getTime())
+        || rangeStart >= rangeEnd
+    ) {
+        throw new Error('A period requires valid UTC range boundaries.');
+    }
+
+    const formatter = createZonedDateFormatter(timezone);
     const dateLabels = getDateLabels(period.startDate, period.endDate);
-    const rangeEndExclusive = getNextLocalMidnight(end);
     const dailyActivity = dateLabels.map(date => ({
         date,
         minutes: 0,
@@ -202,7 +301,7 @@ export function buildPeriodStats(period) {
     let totalSessions = 0;
 
     for (const session of period.sessions || []) {
-        const boundary = createSessionBoundary(session, start, rangeEndExclusive);
+        const boundary = createSessionBoundary(session, rangeStart, rangeEnd);
 
         if (!boundary) {
             continue;
@@ -225,37 +324,33 @@ export function buildPeriodStats(period) {
         task.minutes += sessionMinutes;
         taskTotals.set(taskKey, task);
 
-        // Split at local midnight and then each hour boundary so a long session
-        // contributes minutes to every correct day and hour bucket.
-        let dayCursor = new Date(boundary.start);
+        // UTC instants determine elapsed time; the saved zone determines buckets.
+        let cursor = boundary.start.getTime();
+        const sessionDates = new Set();
 
-        while (dayCursor < boundary.end) {
-            const dayEnd = getNextLocalMidnight(dayCursor);
-            const partEnd = dayEnd < boundary.end ? dayEnd : boundary.end;
-            const minutes = (partEnd - dayCursor) / MINUTE_IN_MS;
-            const day = activityByDate.get(formatLocalDate(dayCursor));
+        while (cursor < boundary.end.getTime()) {
+            const localParts = getZonedCalendarParts(formatter, cursor);
+            const partEnd = findNextCalendarBoundary(
+                formatter,
+                cursor,
+                boundary.end.getTime(),
+                localParts.key
+            );
+            const minutes = (partEnd - cursor) / MINUTE_IN_MS;
+            const day = activityByDate.get(localParts.date);
 
             if (day) {
                 day.minutes += minutes;
-                day.sessions += 1;
                 day.active = true;
+                sessionDates.add(localParts.date);
             }
 
-            let hourCursor = new Date(dayCursor);
+            hourlyDistribution[localParts.hour].minutes += minutes;
+            cursor = partEnd;
+        }
 
-            while (hourCursor < partEnd) {
-                const nextHour = new Date(hourCursor);
-                nextHour.setMinutes(0, 0, 0);
-                nextHour.setHours(nextHour.getHours() + 1);
-
-                const hourEnd = nextHour < partEnd ? nextHour : partEnd;
-                const hourMinutes = (hourEnd - hourCursor) / MINUTE_IN_MS;
-
-                hourlyDistribution[hourCursor.getHours()].minutes += hourMinutes;
-                hourCursor = hourEnd;
-            }
-
-            dayCursor = partEnd;
+        for (const date of sessionDates) {
+            activityByDate.get(date).sessions += 1;
         }
     }
 

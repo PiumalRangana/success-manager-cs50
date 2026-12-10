@@ -91,7 +91,10 @@ implicit local time when it differs from `User.timezone`.
 2. The server interprets both dates in `User.timezone`.
 3. It converts the start-of-first-day and start-of-day-after-last boundaries to
    UTC.
-4. It returns sessions that overlap the half-open UTC interval.
+4. It returns sessions that overlap the half-open UTC interval, along with the
+   exact UTC boundaries used for the query.
+5. The browser calculates elapsed time from UTC instants and groups that time
+   into days and hours using `User.timezone`, never the browser's implicit zone.
 
 Use a half-open interval: start is included and the next midnight is excluded.
 It avoids edge cases around `23:59:59.999999`.

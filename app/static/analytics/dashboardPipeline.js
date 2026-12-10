@@ -1,12 +1,12 @@
 import {
-    addLocalDays,
+    addDateDays,
     buildPeriodStats,
-    formatLocalDate,
+    formatDateLabel,
     getDateLabels,
-    parseLocalDate
+    parseDateLabel
 } from './analyticsCalculator.js';
 
-function compareLocalDates(firstDate, secondDate) {
+function compareDateLabels(firstDate, secondDate) {
     return firstDate.getTime() - secondDate.getTime();
 }
 
@@ -19,36 +19,42 @@ function createPeriod(startDate, endDate, options = {}) {
     };
 }
 
-export function createDashboardPeriodPlan(startDate, endDate, today = new Date()) {
-    const selectedStart = parseLocalDate(startDate);
-    const selectedEnd = parseLocalDate(endDate);
+export function createDashboardPeriodPlan(startDate, endDate, today) {
+    const selectedStart = parseDateLabel(startDate);
+    const selectedEnd = parseDateLabel(endDate);
+    const todayDate = parseDateLabel(today);
 
-    if (!selectedStart || !selectedEnd || selectedStart > selectedEnd) {
-        throw new Error('A dashboard range requires valid start and end dates.');
+    if (
+        !selectedStart
+        || !selectedEnd
+        || !todayDate
+        || selectedStart > selectedEnd
+    ) {
+        throw new Error('A dashboard range requires valid start, end, and today dates.');
     }
 
     const selectedDayCount = getDateLabels(startDate, endDate).length;
-    const previousEnd = addLocalDays(selectedStart, -1);
-    const previousStart = addLocalDays(previousEnd, -(selectedDayCount - 1));
-    const todayStart = parseLocalDate(today);
+    const previousEnd = addDateDays(selectedStart, -1);
+    const previousStart = addDateDays(previousEnd, -(selectedDayCount - 1));
+    const todayStart = todayDate;
     let present = null;
 
-    if (todayStart && compareLocalDates(selectedEnd, todayStart) < 0) {
+    if (compareDateLabels(selectedEnd, todayStart) < 0) {
         const daysAfterSelectedPeriod = getDateLabels(
-            formatLocalDate(addLocalDays(selectedEnd, 1)),
-            formatLocalDate(todayStart)
+            formatDateLabel(addDateDays(selectedEnd, 1)),
+            formatDateLabel(todayStart)
         ).length;
 
         if (daysAfterSelectedPeriod >= selectedDayCount) {
             present = createPeriod(
-                formatLocalDate(addLocalDays(todayStart, -(selectedDayCount - 1))),
-                formatLocalDate(todayStart),
+                formatDateLabel(addDateDays(todayStart, -(selectedDayCount - 1))),
+                formatDateLabel(todayStart),
                 { isEqualLength: true }
             );
         } else {
             present = createPeriod(
-                formatLocalDate(addLocalDays(selectedEnd, 1)),
-                formatLocalDate(todayStart),
+                formatDateLabel(addDateDays(selectedEnd, 1)),
+                formatDateLabel(todayStart),
                 { isEqualLength: false }
             );
         }
@@ -57,8 +63,8 @@ export function createDashboardPeriodPlan(startDate, endDate, today = new Date()
     return {
         selected: createPeriod(startDate, endDate),
         previous: createPeriod(
-            formatLocalDate(previousStart),
-            formatLocalDate(previousEnd)
+            formatDateLabel(previousStart),
+            formatDateLabel(previousEnd)
         ),
         present
     };
@@ -126,20 +132,20 @@ function buildComparison(fromStats, toStats, mode) {
     return { mode, metrics };
 }
 
-function buildPeriodModel(period) {
+function buildPeriodModel(period, timezone) {
     return {
         startDate: period.startDate,
         endDate: period.endDate,
         isEqualLength: period.isEqualLength,
-        stats: buildPeriodStats(period)
+        stats: buildPeriodStats(period, timezone)
     };
 }
 
-export function buildDashboardAnalytics(periods) {
-    const selected = buildPeriodModel(periods.selected);
-    const previous = buildPeriodModel(periods.previous);
+export function buildDashboardAnalytics(periods, timezone) {
+    const selected = buildPeriodModel(periods.selected, timezone);
+    const previous = buildPeriodModel(periods.previous, timezone);
     const present = periods.present
-        ? buildPeriodModel(periods.present)
+        ? buildPeriodModel(periods.present, timezone)
         : null;
 
     return {

@@ -105,10 +105,13 @@ export async function applyDateRange([startDate, endDate]) {
     hideAnalyticsEmptyState();
 
     try {
-        const periodPlan = createDashboardPeriodPlan(startDate, endDate);
-        const selectedSessionsPromise = fetchSessionsForDateRange(startDate, endDate, {
-            signal: controller.signal
-        });
+        const { timezone, today } = getAnalyticsContext();
+        const periodPlan = createDashboardPeriodPlan(startDate, endDate, today);
+        const selectedSessionsPromise = fetchSessionsForDateRange(
+            startDate,
+            endDate,
+            { signal: controller.signal }
+        );
         const previousSessionsPromise = fetchSessionsForDateRange(
             periodPlan.previous.startDate,
             periodPlan.previous.endDate,
@@ -138,20 +141,26 @@ export async function applyDateRange([startDate, endDate]) {
         const dashboard = buildDashboardAnalytics({
             selected: {
                 ...periodPlan.selected,
-                sessions: selectedSessions
+                sessions: selectedSessions.sessions,
+                rangeStart: selectedSessions.range_start,
+                rangeEnd: selectedSessions.range_end
             },
             previous: {
                 ...periodPlan.previous,
-                sessions: previousSessions
+                sessions: previousSessions.sessions,
+                rangeStart: previousSessions.range_start,
+                rangeEnd: previousSessions.range_end
             },
             present: periodPlan.present
                 ? {
                     ...periodPlan.present,
-                    sessions: presentSessions
+                    sessions: presentSessions.sessions,
+                    rangeStart: presentSessions.range_start,
+                    rangeEnd: presentSessions.range_end
                 }
                 : null
-        });
-        setAnalyticsSessions(selectedSessions);
+        }, timezone);
+        setAnalyticsSessions(selectedSessions.sessions);
         setAnalyticsDashboard(dashboard);
 
         if (dashboard.periods.selected.stats.summary.totalSessions === 0) {
